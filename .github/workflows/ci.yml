@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check . && ruff format --check .
+      - run: pytest -q
+
+  end-to-end:
+    name: End to end (Kafka + PostgreSQL)
+    runs-on: ubuntu-latest
+    env:
+      KAFKA_BOOTSTRAP_SERVERS: localhost:9092
+      DATABASE_URL: postgresql+psycopg2://streaming:streaming@localhost:5432/orders
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Start Kafka and PostgreSQL
+        run: docker compose up -d --wait kafka postgres
+      - name: Produce 3,000 events
+        run: python -m orders_streaming.producer --rate 0 --count 3000 --seed 42
+      - name: Consume until idle
+        run: python -m orders_streaming.consumer --max-idle-seconds 15
+      - name: Verify every valid order was counted exactly once
+        run: python -m scripts.verify --count 3000 --seed 42
+      - name: Replay from the start and verify nothing is double-counted
+        run: |
+          docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+            --bootstrap-server localhost:9092 --group orders-aggregator \
+            --reset-offsets --to-earliest --topic orders --execute
+          python -m orders_streaming.consumer --max-idle-seconds 15
+          python -m scripts.verify --count 3000 --seed 42
