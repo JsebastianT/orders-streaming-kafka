@@ -77,6 +77,9 @@ docker compose exec postgres psql -U streaming -d orders -c "select * from store
   stored and counted in a window exactly once. It then **resets the consumer offsets, replays the whole
   topic and checks the numbers again**, proving that replays are safe.
 
+Latest end-to-end run: **3,000 events produced → 35 sent to the dead-letter queue → 2,965 orders stored
+and 2,965 counted in windows ($659,306 in sales), with identical totals after the full replay.**
+
 ## Project structure
 
 ```
